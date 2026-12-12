@@ -8,6 +8,8 @@ import time
 
 import requests
 
+from topics import scientific_name
+
 API = "https://pixabay.com/api/videos/"
 CACHE_DIR = Path(__file__).parent / ".cache" / "pixabay"
 CACHE_TTL = 24 * 60 * 60
@@ -42,11 +44,20 @@ BLOCKED_CLIP_IDS: set[int] = {
 SCIENTIFIC_NAME_ALIASES = {
     # Ducks & Waterfowl
     "mallard": {"anas platyrhynchos", "mallard duck", "mallard", "wild duck", "drake"},
+    "northern pintail": {"anas acuta", "northern pintail", "pintail duck"},
+    "northern shoveler": {"anas clypeata", "northern shoveler", "shoveler duck"},
+    "eurasian wigeon": {"mareca penelope", "eurasian wigeon", "wigeon duck"},
+    "gadwall": {"mareca strepera", "gadwall", "gadwall duck"},
+    "common pochard": {"aythya ferina", "common pochard", "pochard duck"},
+    "red-crested pochard": {"netta rufina", "red-crested pochard"},
     "wood duck": {"aix sponsa", "wood duck", "carolina duck"},
     "mandarin duck": {"aix galericulata", "mandarin duck", "mandarin"},
     "common merganser": {"mergus merganser", "goosander", "merganser"},
     "common teal": {"anas crecca", "eurasian teal", "teal duck", "green winged teal"},
     "tufted duck": {"aythya fuligula", "tufted duck"},
+    "garganey": {"spatula querquedula", "garganey"},
+    "ruddy shelduck": {"tadorna ferruginea", "ruddy shelduck"},
+    "common shelduck": {"tadorna tadorna", "common shelduck"},
     # Geese & Swans
     "canada goose": {"branta canadensis", "canada goose", "canadian goose"},
     "greylag goose": {"anser anser", "graylag goose", "greylag goose", "greylag"},
@@ -54,10 +65,10 @@ SCIENTIFIC_NAME_ALIASES = {
     "black swan": {"cygnus atratus", "black swan"},
     "mute swan": {"cygnus olor", "mute swan", "white swan"},
     # Waterbirds & Waders
-    "greater flamingo": {"phoenicopterus roseus", "flamingo", "flamingos"},
-    "great white pelican": {"pelecanus onocrotalus", "white pelican", "pelican"},
-    "dalmatian pelican": {"pelecanus crispus", "dalmatian pelican", "pelican"},
-    "white stork": {"ciconia ciconia", "white stork", "stork", "storks"},
+    "greater flamingo": {"phoenicopterus roseus", "greater flamingo"},
+    "great white pelican": {"pelecanus onocrotalus", "white pelican", "great white pelican"},
+    "dalmatian pelican": {"pelecanus crispus", "dalmatian pelican"},
+    "white stork": {"ciconia ciconia", "white stork"},
     "black stork": {"ciconia nigra", "black stork"},
     "grey heron": {"ardea cinerea", "grey heron", "gray heron", "heron"},
     "great egret": {"ardea alba", "great egret", "white egret", "egret"},
@@ -66,8 +77,8 @@ SCIENTIFIC_NAME_ALIASES = {
     "common cormorant": {"phalacrocorax carbo", "great cormorant", "cormorant"},
     "great cormorant": {"phalacrocorax carbo", "great cormorant", "cormorant"},
     # Passerines
-    "yellow wagtail": {"motacilla flava", "western yellow wagtail", "yellow wagtail", "wagtail"},
-    "white wagtail": {"motacilla alba", "white wagtail", "wagtail"},
+    "yellow wagtail": {"motacilla flava", "western yellow wagtail", "yellow wagtail"},
+    "white wagtail": {"motacilla alba", "white wagtail"},
     "barn swallow": {"hirundo rustica", "barn swallow", "swallow"},
     "common starling": {"sturnus vulgaris", "european starling", "starling"},
 }
@@ -118,7 +129,13 @@ def _matches_species(hit: dict, species: str) -> bool:
     normalized_tags = f" {_normalize_words(str(tags))} "
     normalized_species = _normalize_words(species)
     aliases = {normalized_species}
-    aliases.update(SCIENTIFIC_NAME_ALIASES.get(normalized_species, set()))
+    aliases.update(
+        _normalize_words(alias)
+        for alias in SCIENTIFIC_NAME_ALIASES.get(normalized_species, set())
+    )
+    scientific = scientific_name(species)
+    if scientific:
+        aliases.add(_normalize_words(scientific))
     return any(alias and f" {alias} " in normalized_tags for alias in aliases)
 
 

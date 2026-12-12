@@ -1,6 +1,6 @@
 # Bird Daily Video Bot
 
-Makes one 2-3 minute vertical Urdu documentary per day about one wild migratory bird species (45 species including waterfowl, cranes, bustards, waterbirds, waders, shorebirds, passerines, and raptors), then posts it to your Facebook Page.
+Makes one 30-40 second vertical Urdu documentary per run about one of the 45 migratory bird species in the rotation, then posts it to your Facebook Page.
 
 **Pipeline:** pick one species → use exact-species Pixabay clips first, then related clips from the same group only if needed to reach three → write that species' documentary script (Claude or Urdu fallback) → voiceover (edge-tts, free) → assemble with ffmpeg (1080x1920, no on-video captions) → upload to Facebook Page. Cartoons, 3D animations, toys, pet footage, and unrelated animal groups are strictly filtered out. Scheduled runs skip up to ten species if there is not enough related footage.
 
@@ -35,7 +35,7 @@ python main.py --dry-run       # builds output/<title>.mp4, does NOT post
 3. The workflow in `.github/workflows/daily.yml` runs daily (edit the cron line to change the time) and you can also trigger it manually from the Actions tab.
 
 ## 4. Customize
-- **Topics:** edit `topics.py`. Rotation favors ducks, includes geese and doves, and avoids repeating a species until that group cycles.
+- **Topics:** edit `topics.py`. Rotation covers the 45 species in five groups, uses scientific names in footage search and matching, and avoids repeating a species until the full topic pool has cycled.
 - **Voice:** the default is Pakistani Urdu (`ur-PK-AsadNeural`). Set `TTS_VOICE` to another Urdu voice if preferred (run `edge-tts --list-voices`).
 - **Length / style:** edit the documentary prompt in `script_gen.py`. Adding `ANTHROPIC_API_KEY` enables longer, species-focused scripts; without it, the bot uses a general Urdu bird-documentary fallback.
 

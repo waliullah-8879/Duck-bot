@@ -7,16 +7,27 @@ import re
 
 import requests
 
+from topics import scientific_name
+
 MODEL = os.getenv("CLAUDE_MODEL", "claude-haiku-5-5")
 
 SPECIES_SEARCH_ALIASES = {
     # Ducks & Waterfowl
     "mallard": ["mallard duck", "Anas platyrhynchos", "wild mallard", "mallard drake"],
+    "northern pintail": ["northern pintail", "Anas acuta", "pintail duck"],
+    "northern shoveler": ["northern shoveler", "Anas clypeata", "shoveler duck"],
+    "eurasian wigeon": ["eurasian wigeon", "Mareca penelope", "wigeon duck"],
+    "gadwall": ["gadwall", "Mareca strepera", "gadwall duck"],
+    "common pochard": ["common pochard", "Aythya ferina", "pochard duck"],
+    "red-crested pochard": ["red-crested pochard", "Netta rufina"],
     "wood duck": ["wood duck", "Aix sponsa", "wood duck swimming"],
     "mandarin duck": ["mandarin duck", "Aix galericulata", "mandarin duck swimming"],
     "common merganser": ["common merganser", "Mergus merganser", "goosander"],
     "common teal": ["eurasian teal", "Anas crecca", "teal duck"],
     "tufted duck": ["tufted duck", "Aythya fuligula", "tufted duck swimming"],
+    "garganey": ["garganey", "Spatula querquedula", "garganey duck"],
+    "ruddy shelduck": ["ruddy shelduck", "Tadorna ferruginea"],
+    "common shelduck": ["common shelduck", "Tadorna tadorna"],
     # Geese & Swans
     "canada goose": ["canada goose", "Branta canadensis", "canada geese"],
     "greylag goose": ["greylag goose", "Anser anser", "greylag geese"],
@@ -48,7 +59,7 @@ Topic: {topic}
 
 Rules:
 - Focus entirely on the single migratory bird species named in the topic.
-- Title must be bilingual (English species name + Urdu name, max 80 chars, with emoji), e.g. "🦆 Mallard Duck (مالارڈ بطخ) | Wild Migratory Species"
+- Title must be bilingual (English species name + Urdu name, max 80 chars) and use a suitable bird emoji.
 - Write 60-90 words of natural, exciting Pakistani Urdu narration in Urdu script (not Roman Urdu).
 - The very first sentence must be an electric curiosity hook (dramatic question, shocking fact, or vivid mystery) that stops someone scrolling within 2 seconds.
 - Highlight 2 fascinating, specific facts: its speed/flight stamina, diving depth, plumage colors, or wintering in Pakistani wetlands (e.g. Chashma, Taunsa, Haleji, Keenjhar).
@@ -76,6 +87,8 @@ URDU_BIRD_NAMES = {
     "Common Pochard": "کامن پوچارڈ (لال سر)",
     "Red-crested Pochard": "سرخ کلغی دار پوچارڈ",
     "Ruddy Shelduck": "سرخابی بطخ (چکوا چکوی)",
+    "Bar-headed Goose": "بار ہیڈڈ ہنس",
+    "Greater White-fronted Goose": "سفید پیشانی والا ہنس",
     # Geese & Swans
     "Canada Goose": "کینیڈین ہنس (کینیڈا گوز)",
     "Greylag Goose": "سرمئی ہنس (مگھ)",
@@ -84,6 +97,7 @@ URDU_BIRD_NAMES = {
     "Mute Swan": "سفید راج ہنس (میوٹ سوان)",
     # Waterbirds & Waders
     "Greater Flamingo": "بڑا فلیمنگو (راج ہنس)",
+    "Lesser Flamingo": "چھوٹا فلیمنگو",
     "Great White Pelican": "بڑا سفید پیلیکن (ہوصیل)",
     "Dalmatian Pelican": "ڈالمیشین پیلیکن",
     "White Stork": "سفید لک لک",
@@ -91,6 +105,21 @@ URDU_BIRD_NAMES = {
     "Grey Heron": "سرمئی بگلا (گرے ہیرون)",
     "Great Egret": "بڑا سفید بگلا (گریٹ ایگریٹ)",
     "Common Kingfisher": "کنگ فشر (نیل کنٹھ مچھی مار)",
+    "Common Crane": "عام کونج",
+    "Demoiselle Crane": "ڈیموئزل کونج",
+    "Houbara Bustard": "تلور",
+    "Black-headed Gull": "سیاہ سر والا گل",
+    "Brown-headed Gull": "بھورا سر والا گل",
+    "Eurasian Spoonbill": "یوریشین چمچ چونچ",
+    "Osprey": "مچھلی خور عقاب",
+    "Eurasian Curlew": "یوریشین کرلیو",
+    "Common Snipe": "عام سنائپ",
+    "Little Stint": "لٹل سٹنٹ",
+    "Green Sandpiper": "سبز سینڈپائپر",
+    "Wood Sandpiper": "ووڈ سینڈپائپر",
+    "Common Greenshank": "عام گرین شینک",
+    "Black-tailed Godwit": "سیاہ دم گاڈوٹ",
+    "Kentish Plover": "کینٹش پلور",
     # Cormorants
     "Common Cormorant": "جل کوّا (کارمورنٹ)",
     "Great Cormorant": "بڑا جل کوّا (گریٹ کارمورنٹ)",
@@ -98,7 +127,10 @@ URDU_BIRD_NAMES = {
     "Yellow Wagtail": "پیلی ممولا (ویگ ٹیل)",
     "White Wagtail": "سفید ممولا (دھوبی چڑیا)",
     "Barn Swallow": "ابابیل (بارن سوالو)",
+    "Sand Martin": "ریتلی ابابیل",
+    "Bluethroat": "نیلا گلا",
     "Common Starling": "تلیر (کامن اسٹارلنگ)",
+    "Common Chiffchaff": "عام چف چف",
 }
 
 # 8 diverse, non-repeating storytelling templates to ensure scripts are never monotone or repetitive
@@ -157,8 +189,10 @@ VARIED_TEMPLATES = [
 def bird_search_terms(topic: str) -> list[str]:
     subject = topic.split(":", 1)[0].strip()
     aliases = SPECIES_SEARCH_ALIASES.get(subject.casefold(), [])
+    scientific = scientific_name(subject)
     candidates = [
         subject,
+        *([scientific] if scientific else []),
         *aliases,
         f"{subject} wildlife",
         f"{subject} swimming",
@@ -186,6 +220,19 @@ def _urdu_species_name(name: str) -> str:
     if "duck" in lowered or "teal" in lowered or "pochard" in lowered or "wigeon" in lowered or "shelduck" in lowered or "merganser" in lowered:
         return f"{name} بطخ"
     return name
+
+
+def _bird_emoji(name: str) -> str:
+    lowered = name.casefold()
+    if "goose" in lowered:
+        return "🪿"
+    if "flamingo" in lowered:
+        return "🦩"
+    if any(term in lowered for term in ("duck", "teal", "pochard", "wigeon", "shelduck", "pintail", "garganey")):
+        return "🦆"
+    if "osprey" in lowered:
+        return "🦅"
+    return "🐦"
 
 
 VIRAL_BASE_TAGS = [
@@ -237,7 +284,7 @@ def _fallback(topic: str) -> dict:
     name, _, focus = topic.partition(":")
     species_raw = name.strip()
     bird = _urdu_species_name(species_raw)
-    focus = focus.strip().rstrip(".")
+    focus = focus.strip().rstrip(".") or "ہجرت، رہائش اور نمایاں عادات"
     # Pick randomly from the 8 diverse templates so no two days sound alike
     template = random.choice(VARIED_TEMPLATES)
     narration = template.format(bird=bird, focus=focus)
@@ -246,7 +293,7 @@ def _fallback(topic: str) -> dict:
     all_tags = list(dict.fromkeys(spec_tags + VIRAL_BASE_TAGS))
 
     return {
-        "title": f"🦆 {species_raw} ({bird}) | Wild Migratory Species",
+        "title": f"{_bird_emoji(species_raw)} {species_raw} ({bird}) | Wild Migratory Species",
         "narration": narration,
         "search_terms": bird_search_terms(topic),
         "hashtags": all_tags[:22],

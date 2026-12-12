@@ -126,13 +126,13 @@ def main():
     desc = (
         f"{script['title']}\n\n"
         f"🌍 International Wildlife & Waterfowl Spotlight:\n"
-        f"• Species: {species_raw} | Family: Anatidae (Wild Waterfowl)\n"
+        f"• Species: {species_raw} | Group: {category}\n"
         f"• Flyway: Indus Flyway (International Migratory Route 4)\n"
         f"• Habitat: Wild wetlands, freshwater lakes, and marshes\n"
         f"• Status: 100% Authentic Wild Footage • Natural Habitat\n\n"
         f"{script['narration']}\n\n"
-        f"🎯 Follow for daily wild duck, waterfowl & hunting species reels!\n"
-        f"💬 Have you ever spotted or called a {species_raw} in the wild? Share your sightings below!\n\n"
+        f"🎯 Follow for daily migratory bird and wildlife reels!\n"
+        f"💬 Have you ever spotted a {species_raw} in the wild? Share your sightings below!\n\n"
         f"{tags}\n\n"
         f"Footage: Authentic wildlife stock (Pixabay)."
     )
