@@ -16,7 +16,7 @@ API = "https://pixabay.com/api/videos/"
 CACHE_DIR = Path(__file__).parent / ".cache" / "pixabay"
 CACHE_TTL = 24 * 60 * 60
 CACHE_VERSION = 5
-MIN_SPECIES_CLIPS = 5
+MIN_SPECIES_CLIPS = 1
 API_MIN_REQUEST_INTERVAL = 0.75
 _last_api_request_at = 0.0
 
@@ -235,8 +235,8 @@ def _search_videos(term: str, key: str, order: str, retries: int = 3) -> dict:
 def fetch_clips(terms: list[str], workdir: Path, species: str, group: str = "", want: int = 12) -> list[Path]:
     """Download authentic wildlife video clips strictly matching the topic species.
     
-    NEVER downloads generic or unmatched birds. If fewer than MIN_SPECIES_CLIPS
-    exact clips are found, raises NoMatchingFootageError so main.py tries the next topic.
+    NEVER downloads generic or unmatched birds. If no exact clips are found,
+    raises NoMatchingFootageError so main.py tries the next topic.
     """
     key = os.getenv("PIXABAY_API_KEY", "").strip()
     if not key:
@@ -271,7 +271,7 @@ def fetch_clips(terms: list[str], workdir: Path, species: str, group: str = "", 
     if len(clips) < MIN_SPECIES_CLIPS:
         raise NoMatchingFootageError(
             f"Pixabay returned only {len(clips)} exact wildlife clips for {species!r}; "
-            f"at least {MIN_SPECIES_CLIPS} exact clips are required to guarantee no unmatched footage."
+            "at least one exact clip is required to avoid unmatched footage."
         )
 
     print(f"[footage] Collected {len(clips)} authentic clips matching {species!r} exclusively.")

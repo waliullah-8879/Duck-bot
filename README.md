@@ -2,7 +2,7 @@
 
 Makes one 30-40 second vertical Urdu documentary per run about one of the 45 migratory bird species in the rotation, then posts it to your Facebook Page.
 
-**Pipeline:** pick one species → use exact-species Pixabay clips first, then related clips from the same group only if needed to reach three → write that species' documentary script (Claude or Urdu fallback) → voiceover (edge-tts, free) → assemble with ffmpeg (1080x1920, no on-video captions) → upload to Facebook Page. Cartoons, 3D animations, toys, pet footage, and unrelated animal groups are strictly filtered out. Scheduled runs skip up to ten species if there is not enough related footage.
+**Pipeline:** pick one species → collect exact-species Pixabay clips → write that species' documentary script (Claude or Urdu fallback) → voiceover (edge-tts, free) → assemble with ffmpeg (1080x1920, no on-video captions) → upload to Facebook Page. If stock footage is sparse, available exact-match clips are reused to fill the video; unrelated species are never substituted. Cartoons, 3D animations, toys, and pet footage are filtered out. Scheduled runs skip up to ten species if no exact tagged footage is available.
 
 ## 1. Setup (local test)
 
@@ -43,7 +43,8 @@ python main.py --dry-run       # builds output/<title>.mp4, does NOT post
 - **Length / style:** edit the documentary prompt in `script_gen.py`. Adding `ANTHROPIC_API_KEY` enables longer, species-focused scripts; without it, the bot uses a general Urdu bird-documentary fallback.
 
 ## Things to know
-- **Language and footage:** narration is in Urdu and stays focused on one species. Footage is exact-species first, with same-group B-roll only as supporting fallback. The video itself has no burned-in voiceover captions.
+- **Language and footage:** narration and footage stay focused on one species. If Pixabay has only one exact-tagged clip, it may be reused to fill the video rather than blocking the upload or substituting unrelated footage. The video itself has no burned-in voiceover captions.
+- **Image check:** the reference images are multi-species charts, so the visual similarity check is advisory; Pixabay footage must still pass exact-species tag matching.
 - **Footage source:** Pixabay search responses are cached for 24 hours as required by its API terms. Requests are paced to avoid rate limits and HTTP 429 responses are retried; if the API quota is exhausted, wait for it to reset before rerunning. The post description credits Pixabay.
 - **Repetitive content:** Facebook can reduce reach for fully automated, low-effort pages. Review the first videos, add your own clips/photos, and keep the facts accurate.
 - **Reels:** this uses the standard video endpoint. Facebook Reels use a separate multi-step upload API if you want to switch later.
