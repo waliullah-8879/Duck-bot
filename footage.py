@@ -1,4 +1,6 @@
 """Download stock video clips from Pixabay (https://pixabay.com/api/docs/)."""
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 import hashlib
 import json
 import os
@@ -15,6 +17,8 @@ CACHE_DIR = Path(__file__).parent / ".cache" / "pixabay"
 CACHE_TTL = 24 * 60 * 60
 CACHE_VERSION = 5
 MIN_SPECIES_CLIPS = 5
+API_MIN_REQUEST_INTERVAL = 0.75
+_last_api_request_at = 0.0
 
 EXCLUDED_TAGS = {
     # Animation, 3D CGI, renders, cartoons
@@ -160,7 +164,23 @@ def _download_clip(url: str, dest: Path, attempts: int = 3) -> bool:
     return False
 
 
+def _retry_after_seconds(response: requests.Response, attempt: int) -> float:
+    retry_after = response.headers.get("Retry-After")
+    if retry_after:
+        try:
+            return max(0.0, float(retry_after))
+        except ValueError:
+            try:
+                retry_at = parsedate_to_datetime(retry_after)
+                return max(0.0, (retry_at - datetime.now(timezone.utc)).total_seconds())
+            except (TypeError, ValueError, OverflowError):
+                pass
+    return min(60.0 * (2 ** attempt), 300.0)
+
+
 def _search_videos(term: str, key: str, order: str, retries: int = 3) -> dict:
+    global _last_api_request_at
+
     cache_key = f"v{CACHE_VERSION}:{term.casefold()}:film:animals:200:{order}:safe"
     cache_name = hashlib.sha256(cache_key.encode("utf-8")).hexdigest() + ".json"
     cache_file = CACHE_DIR / cache_name
@@ -172,6 +192,10 @@ def _search_videos(term: str, key: str, order: str, retries: int = 3) -> dict:
 
     for attempt in range(retries):
         try:
+            wait = API_MIN_REQUEST_INTERVAL - (time.monotonic() - _last_api_request_at)
+            if wait > 0:
+                time.sleep(wait)
+            _last_api_request_at = time.monotonic()
             response = requests.get(
                 API,
                 params={
@@ -191,8 +215,19 @@ def _search_videos(term: str, key: str, order: str, retries: int = 3) -> dict:
             cache_file.write_text(json.dumps(data), encoding="utf-8")
             return data
         except requests.RequestException as exc:
+            response = exc.response
+            if response is not None and response.status_code == 429:
+                if attempt + 1 == retries:
+                    raise RuntimeError(
+                        "Pixabay API rate limit exceeded (HTTP 429) after "
+                        f"{retries} attempts; retry after the quota resets."
+                    ) from None
+                delay = _retry_after_seconds(response, attempt)
+                print(f"[footage] Pixabay rate limit reached; retrying in {delay:g}s.")
+                time.sleep(delay)
+                continue
             if attempt + 1 == retries:
-                status = exc.response.status_code if exc.response is not None else "network error"
+                status = response.status_code if response is not None else "network error"
                 raise RuntimeError(f"Pixabay video search failed ({status}); check PIXABAY_API_KEY and network access.") from None
             time.sleep(1.5 * (attempt + 1))
 

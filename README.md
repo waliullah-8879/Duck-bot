@@ -19,7 +19,7 @@ python main.py --dry-run       # builds output/<title>.mp4, does NOT post
 |---|---|---|
 | `PIXABAY_API_KEY` | https://pixabay.com/api/ | Free |
 | `FB_PAGE_ID`, `FB_PAGE_TOKEN` | Meta for Developers (below) | Free |
-| `ANTHROPIC_API_KEY` (optional) | https://console.anthropic.com | Pay per use, very small (about one short call a day) |
+| `ANTHROPIC_API_KEY` (optional) | https://console.anthropic.com | Pay per use, very small (up to two short calls a day) |
 
 ### Facebook Page token
 1. Go to https://developers.facebook.com → create an app (type: Business).
@@ -32,7 +32,10 @@ python main.py --dry-run       # builds output/<title>.mp4, does NOT post
 
 1. Push this folder to a **private** GitHub repo.
 2. Repo → Settings → Secrets and variables → Actions → add `PIXABAY_API_KEY`, `FB_PAGE_ID`, `FB_PAGE_TOKEN`, `ANTHROPIC_API_KEY`.
-3. The workflow in `.github/workflows/daily.yml` runs daily (edit the cron line to change the time) and you can also trigger it manually from the Actions tab.
+3. The workflow in `.github/workflows/daily.yml` publishes two videos per day, about 12 hours apart:
+   - **01:00 UTC:** US evening (8 PM Eastern / 5 PM Pacific during standard time; one hour later during daylight saving time).
+   - **13:00 UTC:** Asian evening (6 PM Pakistan, 6:30 PM India, 7 PM Bangladesh).
+   GitHub Actions cron times are UTC and may start a little later during high platform load. You can also trigger a run manually from the Actions tab.
 
 ## 4. Customize
 - **Topics:** edit `topics.py`. Rotation covers the 45 species in five groups, uses scientific names in footage search and matching, and avoids repeating a species until the full topic pool has cycled.
@@ -41,6 +44,6 @@ python main.py --dry-run       # builds output/<title>.mp4, does NOT post
 
 ## Things to know
 - **Language and footage:** narration is in Urdu and stays focused on one species. Footage is exact-species first, with same-group B-roll only as supporting fallback. The video itself has no burned-in voiceover captions.
-- **Footage source:** Pixabay search responses are cached for 24 hours as required by its API terms, and the post description credits Pixabay.
+- **Footage source:** Pixabay search responses are cached for 24 hours as required by its API terms. Requests are paced to avoid rate limits and HTTP 429 responses are retried; if the API quota is exhausted, wait for it to reset before rerunning. The post description credits Pixabay.
 - **Repetitive content:** Facebook can reduce reach for fully automated, low-effort pages. Review the first videos, add your own clips/photos, and keep the facts accurate.
 - **Reels:** this uses the standard video endpoint. Facebook Reels use a separate multi-step upload API if you want to switch later.

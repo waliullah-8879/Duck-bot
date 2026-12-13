@@ -4,6 +4,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import footage
+import requests
 import topics
 from footage import _matches_species
 from script_gen import bird_search_terms
@@ -81,6 +83,37 @@ class TopicRotationTests(unittest.TestCase):
 
         history = topics._load()
         self.assertEqual([topics._species(topic)], [topics._species(item) for item in history["used"]])
+
+
+class PixabayRetryTests(unittest.TestCase):
+    def test_rate_limit_retries_after_server_delay(self):
+        class FakeResponse:
+            def __init__(self, status_code, data=None, headers=None):
+                self.status_code = status_code
+                self.data = data
+                self.headers = headers or {}
+
+            def raise_for_status(self):
+                if self.status_code >= 400:
+                    raise requests.HTTPError(response=self)
+
+            def json(self):
+                return self.data
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            rate_limited = FakeResponse(429, headers={"Retry-After": "2"})
+            success = FakeResponse(200, data={"hits": []})
+            with (
+                patch.object(footage, "CACHE_DIR", Path(temp_dir)),
+                patch.object(footage, "_last_api_request_at", 0),
+                patch("footage.requests.get", side_effect=[rate_limited, success]) as get,
+                patch("footage.time.sleep") as sleep,
+            ):
+                result = footage._search_videos("mallard", "test-key", "popular")
+
+        self.assertEqual(result, {"hits": []})
+        self.assertEqual(get.call_count, 2)
+        sleep.assert_any_call(2.0)
 
 
 if __name__ == "__main__":
