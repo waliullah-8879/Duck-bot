@@ -18,18 +18,19 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from assemble import build_video  # noqa: E402
+from assemble import build_video, duration as media_duration  # noqa: E402
 from audio_nature import synthesize_nature_audio  # noqa: E402
+import db  # noqa: E402
 from facebook import post_video  # noqa: E402
 from footage import NoMatchingFootageError, fetch_clips  # noqa: E402
 from image_map import get_reference_image  # noqa: E402
-from script_gen import bird_search_terms, generate_script  # noqa: E402
+from script_gen import _fallback as fallback_script, bird_search_terms, generate_script  # noqa: E402
 from topics import mark_used, pick_topic  # noqa: E402
 from tts import synthesize  # noqa: E402
 from verify_image import verify_species_image  # noqa: E402
 
 OUT_DIR = Path(__file__).parent / "output"
-SCHEDULED_TOPIC_ATTEMPTS = 10
+SCHEDULED_TOPIC_ATTEMPTS = 25
 
 
 def main():
@@ -60,12 +61,20 @@ def main():
             attempt_work.mkdir()
             species = topic.split(":", 1)[0].strip()
 
+            clip_records: list[dict] = []
             try:
-                clips = fetch_clips(bird_search_terms(topic), attempt_work, species, category)
+                clips = fetch_clips(
+                    bird_search_terms(topic),
+                    attempt_work,
+                    species,
+                    category,
+                    clip_records=clip_records,
+                )
             except NoMatchingFootageError as exc:
                 if args.topic:
                     raise
-                print(f"[topic] {exc}; trying another species.")
+                print(f"[topic] {exc}; putting {species!r} in 14-day DB cooldown and trying another species.")
+                db.record_no_footage(species, category, cooldown_days=14)
                 skipped_topics.append(topic)
                 shutil.rmtree(attempt_work, ignore_errors=True)
                 continue
@@ -80,6 +89,12 @@ def main():
 
             # Generate dynamic, non-repeating title, caption description and hashtags
             script = generate_script(topic)
+            clip_ids = [int(c["id"]) for c in clip_records if c.get("id") is not None]
+            narration_h = db.hash_text(script["narration"])
+            video_sig = db.compute_video_signature(species, clip_ids, narration_h)
+            if db.has_video_signature(video_sig):
+                print("[db] Detected identical (species + clips + narration) video signature; rotating script.")
+                script = fallback_script(topic, exclude_idx=script.get("template_idx"))
             print(f"[script] {script['title']}")
 
             mode = args.audio_mode.lower()
@@ -138,6 +153,24 @@ def main():
     )
     result = post_video(str(out), script["title"], desc)
     print(f"[facebook] Posted: {result}")
+    fb_post_id = str(result.get("id") or result.get("video_id") or "")
+    try:
+        vid_dur = media_duration(out)
+    except Exception:
+        vid_dur = 0.0
+    sig = db.record_published_video(
+        species=species,
+        category=category,
+        topic=topic,
+        title=script["title"],
+        narration=script["narration"],
+        template_idx=script.get("template_idx"),
+        clip_records=clip_records,
+        audio_mode=mode,
+        duration_sec=vid_dur,
+        fb_post_id=fb_post_id,
+    )
+    print(f"[db] Recorded published video (signature={sig[:12]}, clips={len(clip_records)}).")
     if not args.topic:
         mark_used(topic, also_used=skipped_topics)
 

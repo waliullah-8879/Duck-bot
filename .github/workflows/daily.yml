@@ -40,9 +40,10 @@ jobs:
           FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: python main.py
-      - name: Save topic history
+      - name: Save topic history and database
+        if: always()
         run: |
           git config user.name "duck-bot"
           git config user.email "duck-bot@users.noreply.github.com"
-          git add history.json || true
-          git diff --cached --quiet || (git commit -m "update topic history" && git push)
+          git add history.json duckbot.db || true
+          git diff --cached --quiet || (git commit -m "update topic history and database" && (git push || (git pull --rebase origin main && git push)))

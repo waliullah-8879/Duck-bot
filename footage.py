@@ -5,11 +5,13 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import random
 import re
 import time
 
 import requests
 
+import db
 from topics import scientific_name
 
 API = "https://pixabay.com/api/videos/"
@@ -232,9 +234,18 @@ def _search_videos(term: str, key: str, order: str, retries: int = 3) -> dict:
             time.sleep(1.5 * (attempt + 1))
 
 
-def fetch_clips(terms: list[str], workdir: Path, species: str, group: str = "", want: int = 12) -> list[Path]:
+def fetch_clips(
+    terms: list[str],
+    workdir: Path,
+    species: str,
+    group: str = "",
+    want: int = 12,
+    clip_records: list[dict] | None = None,
+) -> list[Path]:
     """Download authentic wildlife video clips strictly matching the topic species.
-    
+
+    Uses the database to prioritize never-before-used clips (then least-recently-used)
+    so videos do not repeat the same footage across runs.
     NEVER downloads generic or unmatched birds. If no exact clips are found,
     raises NoMatchingFootageError so main.py tries the next topic.
     """
@@ -242,17 +253,22 @@ def fetch_clips(terms: list[str], workdir: Path, species: str, group: str = "", 
     if not key:
         raise RuntimeError("Set PIXABAY_API_KEY in your .env file before downloading footage.")
 
-    clips: list[Path] = []
+    candidates: list[dict] = []
     seen: set[int] = set()
+    candidate_cap = max(want * 4, 48)
+
+    def _unused_count() -> int:
+        if not candidates:
+            return 0
+        usage = db.get_clip_usage([int(c["id"]) for c in candidates])
+        return sum(1 for c in candidates if usage.get(int(c["id"]), (0, ""))[0] == 0)
 
     def collect(search_terms: list[str]) -> None:
         for order in ("popular", "latest"):
             for term in search_terms:
-                if len(clips) >= want:
-                    return
                 for hit in _search_videos(term, key, order).get("hits", []):
                     video_id = hit.get("id")
-                    if video_id is None or video_id in seen or len(clips) >= want:
+                    if video_id is None or video_id in seen:
                         continue
                     if not _is_real_wildlife_video(hit):
                         continue
@@ -262,11 +278,47 @@ def fetch_clips(terms: list[str], workdir: Path, species: str, group: str = "", 
                     if not video_file:
                         continue
                     seen.add(video_id)
-                    dest = workdir / f"clip_{len(clips):02d}.mp4"
-                    if _download_clip(video_file["url"], dest):
-                        clips.append(dest)
+                    candidates.append({
+                        "id": int(video_id),
+                        "url": video_file["url"],
+                        "duration": int(hit.get("duration") or 0),
+                    })
+                    if len(candidates) >= candidate_cap:
+                        return
+                # Stop querying more terms once we have plenty of fresh unused clips
+                if len(candidates) >= want and _unused_count() >= want:
+                    return
 
     collect(terms)
+
+    if len(candidates) < MIN_SPECIES_CLIPS:
+        raise NoMatchingFootageError(
+            f"Pixabay returned only {len(candidates)} exact wildlife clips for {species!r}; "
+            "at least one exact clip is required to avoid unmatched footage."
+        )
+
+    usage = db.get_clip_usage([c["id"] for c in candidates])
+    ranked = sorted(
+        candidates,
+        key=lambda c: (
+            usage.get(c["id"], (0, ""))[0],   # fewest times_used first (0 = never used)
+            usage.get(c["id"], (0, ""))[1],   # oldest last_used_at first
+            random.random(),                  # break ties randomly for visual variety
+        ),
+    )
+
+    clips: list[Path] = []
+    reused_count = 0
+    for cand in ranked:
+        if len(clips) >= want:
+            break
+        dest = workdir / f"clip_{len(clips):02d}.mp4"
+        if _download_clip(cand["url"], dest):
+            clips.append(dest)
+            if usage.get(cand["id"], (0, ""))[0] > 0:
+                reused_count += 1
+            if clip_records is not None:
+                clip_records.append(cand)
 
     if len(clips) < MIN_SPECIES_CLIPS:
         raise NoMatchingFootageError(
@@ -274,5 +326,9 @@ def fetch_clips(terms: list[str], workdir: Path, species: str, group: str = "", 
             "at least one exact clip is required to avoid unmatched footage."
         )
 
-    print(f"[footage] Collected {len(clips)} authentic clips matching {species!r} exclusively.")
+    fresh_count = len(clips) - reused_count
+    print(
+        f"[footage] Collected {len(clips)} authentic clips matching {species!r} exclusively "
+        f"({fresh_count} fresh, {reused_count} least-recently-used)."
+    )
     return clips

@@ -1,6 +1,7 @@
 """Assemble a high-quality 1080x1920 vertical Reel from clips, narration, and atmospheric nature audio."""
 import os
 from pathlib import Path
+import random
 import subprocess
 
 from PIL import Image, ImageDraw, ImageFont
@@ -97,9 +98,14 @@ def build_video(
     clip_durations = [duration(c) for c in clips]
 
     # Build sequence of dynamic cuts (never repeating the same clip back-to-back)
+    # Start longer clips at varied offsets so reused footage shows fresh moments
     parts = []
     elapsed = 0.0
-    clip_offsets = [0.0] * len(clips)
+    clip_offsets = [
+        round(random.uniform(0.0, max(0.0, c_dur - TARGET_CUT_DURATION * 1.5)), 2)
+        if c_dur > TARGET_CUT_DURATION * 2.0 else 0.0
+        for c_dur in clip_durations
+    ]
     cut_idx = 0
 
     while elapsed < total:

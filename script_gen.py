@@ -7,6 +7,7 @@ import re
 
 import requests
 
+import db
 from topics import scientific_name
 
 MODEL = os.getenv("CLAUDE_MODEL", "claude-haiku-5-5")
@@ -280,23 +281,61 @@ def _species_specific_tags(species_name: str) -> list[str]:
     return tags
 
 
-def _fallback(topic: str) -> dict:
+TITLE_SUBTITLES = [
+    "Wild Migratory Species",
+    "Indus Flyway Wildlife",
+    "Rare Winter Visitor",
+    "Wild Wetland Documentary",
+    "Authentic Wildlife Reel",
+]
+
+
+def _pick_template_index(species_raw: str) -> int:
+    used_for_species, used_globally = db.get_recent_template_indices(species_raw, global_limit=5)
+    all_indices = list(range(len(VARIED_TEMPLATES)))
+    fresh = [i for i in all_indices if i not in used_for_species and i not in used_globally]
+    if fresh:
+        return random.choice(fresh)
+    not_species = [i for i in all_indices if i not in used_for_species]
+    if not_species:
+        return random.choice(not_species)
+    not_global = [i for i in all_indices if i not in used_globally]
+    if not_global:
+        return random.choice(not_global)
+    return random.choice(all_indices)
+
+
+def _fallback(topic: str, exclude_idx: int | None = None) -> dict:
     name, _, focus = topic.partition(":")
     species_raw = name.strip()
     bird = _urdu_species_name(species_raw)
     focus = focus.strip().rstrip(".") or "ہجرت، رہائش اور نمایاں عادات"
-    # Pick randomly from the 8 diverse templates so no two days sound alike
-    template = random.choice(VARIED_TEMPLATES)
-    narration = template.format(bird=bird, focus=focus)
+
+    idx = _pick_template_index(species_raw)
+    if exclude_idx is not None and idx == exclude_idx and len(VARIED_TEMPLATES) > 1:
+        idx = (idx + 1) % len(VARIED_TEMPLATES)
+
+    narration = VARIED_TEMPLATES[idx].format(bird=bird, focus=focus)
+    if db.has_narration_hash(db.hash_text(narration)):
+        for alt_idx in range(len(VARIED_TEMPLATES)):
+            if alt_idx == idx:
+                continue
+            candidate = VARIED_TEMPLATES[alt_idx].format(bird=bird, focus=focus)
+            if not db.has_narration_hash(db.hash_text(candidate)):
+                idx = alt_idx
+                narration = candidate
+                break
 
     spec_tags = _species_specific_tags(species_raw)
     all_tags = list(dict.fromkeys(spec_tags + VIRAL_BASE_TAGS))
+    subtitle = random.choice(TITLE_SUBTITLES)
 
     return {
-        "title": f"{_bird_emoji(species_raw)} {species_raw} ({bird}) | Wild Migratory Species",
+        "title": f"{_bird_emoji(species_raw)} {species_raw} ({bird}) | {subtitle}",
         "narration": narration,
         "search_terms": bird_search_terms(topic),
         "hashtags": all_tags[:22],
+        "template_idx": idx,
     }
 
 
@@ -306,6 +345,14 @@ def generate_script(topic: str) -> dict:
         print("[script] No ANTHROPIC_API_KEY set, using dynamic fallback template.")
         return _fallback(topic)
     try:
+        species_raw = topic.split(":", 1)[0].strip()
+        prompt_text = PROMPT.format(topic=topic)
+        recent_titles = db.get_recent_titles_for_species(species_raw, limit=5)
+        if recent_titles:
+            prompt_text += (
+                "\n\nPreviously used titles for this species (choose a fresh angle and title):\n- "
+                + "\n- ".join(recent_titles)
+            )
         r = requests.post(
             "https://api.anthropic.com/v1/messages",
             headers={
@@ -316,7 +363,7 @@ def generate_script(topic: str) -> dict:
             json={
                 "model": MODEL,
                 "max_tokens": 1200,
-                "messages": [{"role": "user", "content": PROMPT.format(topic=topic)}],
+                "messages": [{"role": "user", "content": prompt_text}],
             },
             timeout=60,
         )
@@ -330,16 +377,18 @@ def generate_script(topic: str) -> dict:
         word_count = len(data["narration"].split())
         if not 50 <= word_count <= 140:
             raise ValueError(f"Claude returned narration ({word_count} words) outside target range.")
+        if db.has_narration_hash(db.hash_text(data["narration"])):
+            raise ValueError("Generated narration matches a previously published video.")
         data["search_terms"] = bird_search_terms(topic)
-        species_raw = topic.split(":", 1)[0].strip()
         bird_urdu = _urdu_species_name(species_raw)
         # Ensure title is bilingual with English species name + Urdu name
         if species_raw.casefold() not in data.get("title", "").casefold():
-            data["title"] = f"🦆 {species_raw} ({bird_urdu}) | Wild Migratory Species"
+            data["title"] = f"{_bird_emoji(species_raw)} {species_raw} ({bird_urdu}) | {random.choice(TITLE_SUBTITLES)}"
         spec_tags = _species_specific_tags(species_raw)
         # Ensure full targeted hunting, wildlife, and viral hashtags are included
         combined_tags = list(dict.fromkeys(spec_tags + data.get("hashtags", []) + VIRAL_BASE_TAGS))
         data["hashtags"] = combined_tags[:22]
+        data["template_idx"] = -1
         return data
     except Exception as e:
         print(f"[script] Claude call failed ({e}); using dynamic fallback template.")
